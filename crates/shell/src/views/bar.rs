@@ -278,13 +278,20 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Output => {
-            // Dim while the sound goes to neither of the two.
-            let (glyph, col) = match st.cfg.sound.using(&st.sound.device) {
-                Some(Output::Headphones) => (g::HEADPHONES, c.text),
-                Some(Output::Speaker) => (g::SPEAKER, c.text),
-                None => (g::SPEAKER, c.dim),
-            };
-            return f.add(H, |ui, r| ui.p.icon(glyph, r, 18.0, col));
+            // A switch with a side for each. The thumb is on neither while the sound goes somewhere else.
+            let using = st.cfg.sound.using(&st.sound.device);
+            f.gap(4.0);
+            for (o, glyph) in [(Output::Speaker, g::SPEAKER), (Output::Headphones, g::HEADPHONES)] {
+                let on = using == Some(o);
+                f.add(36.0, |ui, r| {
+                    if on {
+                        ui.p.fill(r.inset(0.0, 4.0), (r.h - 8.0) / 2.0, c.accent);
+                    }
+                    ui.p.icon(glyph, r, 17.0, if on { c.on_accent } else { c.dim });
+                });
+            }
+            f.gap(4.0);
+            return;
         }
         Island::Status => {
             f.gap(6.0);
