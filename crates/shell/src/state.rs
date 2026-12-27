@@ -570,6 +570,23 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    /// The installed apps that have been used lately, most used first.
+    pub fn used(&self) -> Vec<&os::apps::App> {
+        let mut out: Vec<(&os::apps::App, f64)> = vec![];
+        for (key, much) in self.screen.used(self.today()) {
+            // A window that did not say what it belongs to was counted by its program.
+            let path = key.to_lowercase();
+            let within = |a: &os::apps::App| !a.place.is_empty() && path.strip_prefix(a.place.to_lowercase().trim_end_matches('\\')).is_some_and(|rest| rest.starts_with('\\'));
+            let program = || self.apps.iter().find(|a| a.target.eq_ignore_ascii_case(key)).or_else(|| self.apps.iter().find(|a| within(a)));
+            let Some(app) = self.app(key).or_else(|| program().filter(|_| key.contains(":\\"))) else { continue };
+            match out.iter_mut().find(|o| o.0.id == app.id) {
+                Some(o) => o.1 += much,
+                None => out.push((app, much)),
+            }
+        }
+        out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.name.cmp(&b.0.name)));
+        out.into_iter().map(|o| o.0).collect()
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }

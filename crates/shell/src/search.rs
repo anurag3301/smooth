@@ -112,11 +112,20 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some((name, url)) = search::shortcut(q) {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
+    let used = st.used();
     for a in &st.apps {
         if let Some(s) = search::score(q, &a.name) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-            v.push(app_hit(st, &a.id, s + known));
+            let used = used.iter().any(|u| u.id == a.id);
+            let habit = if used {
+                40
+            } else if a.tool {
+                -40
+            } else {
+                0
+            };
+            v.push(app_hit(st, &a.id, s + known + habit));
         }
     }
     let commands: [(&'static str, char, Act); 13] = [
@@ -199,6 +208,16 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn what_is_used_comes_before_what_is_not() {
+        let mut st = state();
+        let first = |st: &State| results(st, "not")[0].title.clone();
+        assert_eq!(first(&st), "Notion");
+        let today = st.today();
+        st.apps[0].target = r"C:\Notes\n.exe".into();
+        st.screen.add(today, r"c:\notes\N.exe", 60);
+        assert_eq!(first(&st), "Notepad");
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {

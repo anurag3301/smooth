@@ -111,6 +111,17 @@ impl ScreenTime {
         v.truncate(n);
         v
     }
+    /// How much each app has been used lately. Every day with it counts, more so if it is recent, and hours in
+    /// one game do not outweigh what is opened all the time.
+    pub fn used(&self, today: Date) -> BTreeMap<&str, f64> {
+        let mut out = BTreeMap::new();
+        for ago in 0..=60 {
+            for (app, secs) in self.days.get(&today.add(-ago).key()).into_iter().flatten().filter(|x| *x.1 >= 10) {
+                *out.entry(app.as_str()).or_default() += (600 + (*secs).min(7200)) as f64 * 0.5f64.powf(ago as f64 / 14.0);
+            }
+        }
+        out
+    }
 }
 
 /// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
@@ -132,6 +143,20 @@ mod tests {
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
+    }
+    #[test]
+    fn what_is_opened_often_and_lately_counts_most() {
+        let today = Date::new(2026, 5, 14);
+        let mut s = ScreenTime::default();
+        s.add(today.add(-40), "old game", 40_000);
+        for d in 0..5 {
+            s.add(today.add(-d), "mail", 900);
+        }
+        s.add(today, "browser", 7000);
+        s.add(today, "glance", 3);
+        let u = s.used(today);
+        assert!(u["browser"] > u["mail"] && u["mail"] > u["old game"]);
+        assert!(!u.contains_key("glance"));
     }
     #[test]
     fn forgets_only_what_is_not_the_users() {

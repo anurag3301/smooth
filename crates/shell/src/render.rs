@@ -674,6 +674,13 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
         }
     }
+    for a in &ids[5..] {
+        st.screen.add(day, a, 400);
+    }
+    for (name, tool) in [("Áudio", false), ("Books", false), ("Backup", false), ("Services", true), ("Uninstall Notes", true)] {
+        st.apps.push(os::apps::App { id: name.into(), name: name.into(), tool, ..Default::default() });
+    }
+    st.apps.sort_by_key(|a| a.name.to_lowercase().replace('á', "a"));
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];

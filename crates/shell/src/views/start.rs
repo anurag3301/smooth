@@ -3,12 +3,16 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
+use smooth_platform::apps::App;
 
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
+/// The list of all apps: how many stand side by side, and the height of a line.
+const LIST: usize = 3;
+const LINE_H: f32 = 38.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
@@ -20,13 +24,43 @@ pub fn pinned(st: &State) -> Vec<String> {
         None => st.pins().to_vec(),
     }
 }
-/// The apps listed below the pins.
-fn listed(st: &State) -> &[smooth_platform::apps::App] {
-    if st.cfg.search.all_apps {
-        &st.apps
-    } else {
-        &[]
+/// The apps used most that are not above anyway, two rows at the most.
+fn most_used(st: &State) -> Vec<&App> {
+    if !st.cfg.search.most_used {
+        return vec![];
     }
+    let pins = pinned(st);
+    st.used().into_iter().filter(|a| !pins.contains(&a.id)).take(2 * COLS).collect()
+}
+/// The apps listed at the end: the real ones by their first letter, then everything else. A tool in use is an app.
+fn listed(st: &State) -> (Vec<Group<'_>>, Vec<&App>) {
+    if !st.cfg.search.all_apps {
+        return Default::default();
+    }
+    let used = st.used();
+    let (tools, apps): (Vec<&App>, Vec<&App>) = st.apps.iter().partition(|a| a.tool && !used.iter().any(|u| u.id == a.id));
+    let mut groups: Vec<Group> = vec![];
+    for a in apps {
+        let letter = letter(&a.name);
+        match groups.iter_mut().find(|g| g.0 == letter) {
+            Some(g) => g.1.push(a),
+            None => groups.push((letter, vec![a])),
+        }
+    }
+    (groups, tools)
+}
+type Group<'a> = (char, Vec<&'a App>);
+fn letter(name: &str) -> char {
+    let c = name.chars().next().map_or('#', smooth_core::search::fold);
+    if c.is_alphabetic() {
+        c.to_uppercase().next().unwrap_or(c)
+    } else {
+        '#'
+    }
+}
+/// How tall a group of the list is.
+fn tall(n: usize) -> f32 {
+    n.div_ceil(LIST) as f32 * LINE_H + 8.0
 }
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
@@ -41,9 +75,10 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
+    let used = most_used(st).len().div_ceil(COLS) as f32;
+    // Pins, what is used, recent files and the beginning of all apps, so that it is clear there is more below.
+    let apps = if st.apps.is_empty() || !st.cfg.search.all_apps { 0.0 } else { 34.0 + 3.6 * LINE_H };
+    let list = 30.0 + pins * TILE + if used > 0.0 { 34.0 + used * TILE } else { 0.0 } + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
@@ -58,10 +93,14 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
+    let used = most_used(st).len().div_ceil(COLS) as f32;
+    let (groups, tools) = listed(st);
     let list = 30.0
         + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
+        + if used > 0.0 { 34.0 + used * TILE } else { 0.0 }
+        + if groups.is_empty() { 0.0 } else { 34.0 + groups.iter().map(|g| tall(g.1.len())).sum::<f32>() }
+        + if tools.is_empty() { 0.0 } else { 34.0 + tall(tools.len()) };
     ui.out.body = Some((a, list));
 
     let me = foot.cut_left(260.0);
@@ -112,6 +151,15 @@ pub fn body(ui: &mut Ui) {
             tile(ui, r, id);
         }
     }
+    let used = most_used(st);
+    if !used.is_empty() {
+        ui.text(tr("Most used"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+    }
+    for row in used.chunks(COLS) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+            tile(ui, r, &app.id);
+        }
+    }
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
@@ -126,12 +174,38 @@ pub fn body(ui: &mut Ui) {
         }
     }
     // The list takes a moment after the start.
-    if !listed(st).is_empty() {
+    let (groups, tools) = listed(st);
+    if !groups.is_empty() {
         ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
+    for (letter, apps) in &groups {
+        group(ui, a.cut_top(tall(apps.len())), Some(*letter), apps);
+    }
+    if !tools.is_empty() {
+        ui.text(tr("Tools and extras"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        group(ui, a.cut_top(tall(tools.len())), None, &tools);
+    }
+}
+/// Apps line by line, with their letter in front of the first.
+fn group(ui: &mut Ui, mut a: Rect, letter: Option<char>, apps: &[&App]) {
+    let c = ui.c;
+    let side = a.cut_left(26.0);
+    if let Some(l) = letter {
+        ui.center(&l.to_string(), rect(side.x, side.y, side.w, LINE_H), 13.0, 600, c.accent);
+    }
+    for row in apps.chunks(LIST) {
+        for (app, r) in row.iter().zip(a.cut_top(LINE_H).columns(LIST, 4.0)) {
+            let id = &app.id;
+            let name = ui.st.app_name(id);
+            let mut r = r.inset(0.0, 1.0);
+            let s = ui.spot(r, &name, 10.0, Act::Launch(id.clone()));
+            s.alt = Act::Open(What::Menu(Menu::StartApp(id.clone())));
+            r.cut_left(7.0);
+            let key = ui.st.cfg.bar.icons.get(id).unwrap_or(id);
+            ui.picture(&IconRef::App(key.clone()), r.cut_left(22.0).center(22.0, 22.0));
+            r.cut_left(9.0);
+            r.cut_right(4.0);
+            ui.text(&name, r, 12.5, 400, c.text);
         }
     }
 }

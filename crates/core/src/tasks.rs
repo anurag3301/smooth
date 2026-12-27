@@ -162,9 +162,46 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// Which entries of the Start menu are no apps of their own: tools of Windows, uninstallers, folders, and the parts
+/// of programs that bring a dozen of them. Takes names and targets; `windows` is its folder, in lower case and with
+/// a backslash at the end.
+pub fn tools(all: &[(&str, &str)], windows: &str) -> Vec<bool> {
+    const MANY: usize = 12;
+    let all: Vec<(String, String)> = all.iter().map(|(n, t)| (n.trim().to_lowercase(), t.to_lowercase())).collect();
+    let split = |t: &str| t.rsplit_once('\\').map(|(dir, file)| (dir.to_string(), file.to_string())).filter(|_| t.contains(":\\"));
+    let mut parts = std::collections::HashMap::new();
+    for (dir, _) in all.iter().filter_map(|a| split(&a.1)) {
+        *parts.entry(dir).or_insert(0) += 1;
+    }
+    let tool = |(name, target): &(String, String)| {
+        let part = split(target).is_some_and(|(dir, file)| target.starts_with(windows) || !file.contains('.') || parts[&dir] >= MANY);
+        part || name == "uninstall" || name.starts_with("uninstall ")
+    };
+    all.iter().map(tool).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tools_are_told_from_apps() {
+        let parts: Vec<String> = (0..12).map(|i| format!(r"C:\Probe\part{i}.exe")).collect();
+        let mut all = vec![
+            ("Browser", r"C:\Programs\browser.exe"),
+            ("Mail", ""),
+            ("Uninstaller Pro", r"C:\Pro\pro.exe"),
+            ("Writer", r"C:\Office\writer.exe"),
+            ("Sheets", r"C:\Office\sheets.exe"),
+            ("Services", r"C:\Windows\system32\services.msc"),
+            ("Uninstall Browser", ""),
+            ("Uninstall", r"C:\Programs\u.exe"),
+            ("Log folder", r"C:\Vpn\log"),
+        ];
+        all.extend(parts.iter().map(|p| ("Part", p.as_str())));
+        let v = tools(&all, r"c:\windows\");
+        assert_eq!(v[..9], [false, false, false, false, false, true, true, true, true]);
+        assert!(v[9..].iter().all(|t| *t));
+    }
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }

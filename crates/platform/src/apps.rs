@@ -28,6 +28,8 @@ pub struct App {
     /// The folder of a package or a game.
     pub place: String,
     pub remove: Remove,
+    /// No app of its own, see `smooth_core::tasks::tools`.
+    pub tool: bool,
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -85,14 +87,19 @@ pub fn installed() -> Vec<App> {
             Ok(out)
         }
     };
-    let mut v = own_targets(read().unwrap_or_default());
+    let mut v = read().unwrap_or_default();
+    let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase() + "\\";
+    let tools = smooth_core::tasks::tools(&v.iter().map(|a| (a.0.name.as_str(), a.0.target.as_str())).collect::<Vec<_>>(), &windows);
+    for ((a, _), tool) in v.iter_mut().zip(tools) {
+        a.tool = tool && !a.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER);
+    }
+    let mut v = own_targets(v);
     // Manuals and web links next to programs only get in the way.
     v.retain(|a| {
         let t = a.target.to_lowercase();
         !(t.starts_with("http") || a.id.starts_with("http") || [".url", ".chm", ".txt", ".pdf", ".html", ".htm", ".rtf"].iter().any(|e| t.ends_with(e)))
     });
     let entries = Entries::new(entries());
-    let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase() + "\\";
     for a in v.iter_mut().filter(|a| !a.id.contains('!')) {
         // What only starts a part of Windows can still have been installed.
         let own = a.target.get(1..3) == Some(":\\") && !a.target.to_lowercase().starts_with(&windows);
