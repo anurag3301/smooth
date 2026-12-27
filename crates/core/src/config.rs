@@ -105,6 +105,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    Output,
 }
 
 impl Island {
@@ -122,6 +123,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Output,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -142,6 +144,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub sound: SoundCfg,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -302,6 +305,50 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+/// The two outputs the button on the bar goes back and forth between, by the ids Windows has for them. Empty until chosen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundCfg {
+    pub speaker: String,
+    pub headphones: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Speaker,
+    Headphones,
+}
+impl SoundCfg {
+    pub fn get(&self, o: Output) -> &str {
+        match o {
+            Output::Speaker => &self.speaker,
+            Output::Headphones => &self.headphones,
+        }
+    }
+    /// One output cannot be both: whoever had it gets the old one of the other.
+    pub fn choose(&mut self, o: Output, id: &str) {
+        let (mine, other) = match o {
+            Output::Speaker => (&mut self.speaker, &mut self.headphones),
+            Output::Headphones => (&mut self.headphones, &mut self.speaker),
+        };
+        if other == id {
+            std::mem::swap(mine, other);
+        } else {
+            *mine = id.into();
+        }
+    }
+    /// Which of the two is in use, if either.
+    pub fn using(&self, device: &str) -> Option<Output> {
+        [Output::Speaker, Output::Headphones].into_iter().find(|o| !device.is_empty() && self.get(*o) == device)
+    }
+    /// Where the button leads. From any third output that is the speaker. `None` until both are chosen.
+    pub fn next(&self, device: &str) -> Option<Output> {
+        if self.speaker.is_empty() || self.headphones.is_empty() {
+            return None;
+        }
+        Some(if self.using(device) == Some(Output::Speaker) { Output::Headphones } else { Output::Speaker })
+    }
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -435,6 +482,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            sound: section(&t, "sound"),
         };
         c.repair();
         c
@@ -519,6 +567,24 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn the_output_button_goes_back_and_forth() {
+        let mut c = Config::default();
+        assert!(!c.bar.order.contains(&Island::Output));
+        assert_eq!((c.sound.next("a"), c.sound.using("")), (None, None));
+        c.sound.choose(Output::Speaker, "a");
+        assert_eq!(c.sound.next("a"), None, "one is not enough");
+        c.sound.choose(Output::Headphones, "b");
+        assert_eq!(["a", "b", "c", ""].map(|d| c.sound.next(d)), [Output::Headphones, Output::Speaker, Output::Speaker, Output::Speaker].map(Some));
+        assert_eq!(["a", "b", "c"].map(|d| c.sound.using(d)), [Some(Output::Speaker), Some(Output::Headphones), None]);
+        c.bar.order.push(Island::Output);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        // Choosing the output of the other one swaps them.
+        c.sound.choose(Output::Speaker, "b");
+        assert_eq!((c.sound.speaker.as_str(), c.sound.headphones.as_str()), ("b", "a"));
+        c.sound.choose(Output::Speaker, "b");
+        assert_eq!((c.sound.speaker.as_str(), c.sound.headphones.as_str()), ("b", "a"));
     }
     #[test]
     fn languages_round_trip() {

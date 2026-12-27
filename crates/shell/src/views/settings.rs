@@ -192,6 +192,13 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Output => tr("Speaker and headphones"),
+    }
+}
+pub fn output_name(o: Output) -> &'static str {
+    match o {
+        Output::Speaker => tr("Speaker"),
+        Output::Headphones => tr("Headphones"),
     }
 }
 
@@ -268,6 +275,20 @@ fn rows(l: &mut List, p: Page) {
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            }
+            if cfg.bar.order.contains(&Island::Output) {
+                l.section(tr("Speaker and headphones"));
+                let devices = &st.sound.devices;
+                let widest = devices.iter().map(|d| d.name.as_str()).chain([tr("Choose"), tr("Not connected")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+                for o in [Output::Speaker, Output::Headphones] {
+                    let id = cfg.sound.get(o);
+                    let label = match devices.iter().find(|d| d.id == id) {
+                        Some(d) => &d.name,
+                        None if id.is_empty() => tr("Choose"),
+                        None => tr("Not connected"),
+                    };
+                    l.select(output_name(o), "", label, widest, Menu::Output(o));
+                }
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

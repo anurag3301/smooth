@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, Output};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -79,6 +79,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            Island::Output => Some(if s.detail.is_empty() { s.label.clone() } else { s.detail.clone() }),
             _ => None,
         };
     }
@@ -102,6 +103,13 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Output => {
+            let name = st.sound.devices.iter().find(|d| d.id == st.sound.device).map_or("", |d| &d.name);
+            match st.cfg.sound.using(&st.sound.device) {
+                Some(o) => format!("{}: {name}", super::settings::output_name(o)),
+                None => name.into(),
+            }
+        }
         _ => String::new(),
     }
 }
@@ -140,6 +148,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Output => Some((super::settings::island_name(i).into(), Act::SwapOutput)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -268,6 +277,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Output => {
+            // Dim while the sound goes to neither of the two.
+            let (glyph, col) = match st.cfg.sound.using(&st.sound.device) {
+                Some(Output::Headphones) => (g::HEADPHONES, c.text),
+                Some(Output::Speaker) => (g::SPEAKER, c.text),
+                None => (g::SPEAKER, c.dim),
+            };
+            return f.add(H, |ui, r| ui.p.icon(glyph, r, 18.0, col));
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {

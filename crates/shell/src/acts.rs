@@ -303,6 +303,17 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
+            Act::SwapOutput => {
+                let Some(to) = self.st.cfg.sound.next(&self.st.sound.device) else {
+                    return self.open(What::Settings(Page::Bar), Some(at.monitor), None);
+                };
+                let id = self.st.cfg.sound.get(to).to_string();
+                if self.st.sound.devices.iter().any(|d| d.id == id) {
+                    self.act(Act::Output(id), at);
+                } else {
+                    self.say(crate::views::settings::output_name(to), tr("Not connected"));
+                }
+            }
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));

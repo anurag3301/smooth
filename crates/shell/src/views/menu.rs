@@ -113,6 +113,19 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Output(o) => {
+            let (o, now) = (*o, st.cfg.sound.get(*o));
+            let line = |d: &smooth_platform::audio::Device| {
+                let id = d.id.clone();
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.sound.choose(o, &id)));
+                i(if now == d.id { g::CHECK } else { NONE }, &d.name, act)
+            };
+            if st.sound.devices.is_empty() {
+                vec![i(NONE, tr("No output"), Act::None)]
+            } else {
+                st.sound.devices.iter().map(line).collect()
+            }
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
