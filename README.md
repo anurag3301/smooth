@@ -30,7 +30,7 @@ to hide these controls.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
+**The pill** in the middle shows what matters now: the music with its buttons and a live sound wave, a running timer, the next event, a
 notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
 
 - player with seeking, timer and focus mode;

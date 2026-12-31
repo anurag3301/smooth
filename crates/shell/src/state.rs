@@ -400,6 +400,8 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// Until then the pill keeps the music, even paused: one of its buttons was just pressed.
+    pub music_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -486,6 +488,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            music_until: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -627,7 +630,7 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if self.track.as_ref().is_some_and(|t| t.playing || self.music_until.is_some_and(|u| u > now)) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
@@ -719,6 +722,33 @@ mod tests {
         }
         assert!(st.agenda(d.add(2)).is_empty());
     }
+    #[test]
+    fn music_paused_a_moment_ago_can_be_resumed_from_the_pill() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.now = Date::new(2026, 12, 24).at(14 * 60 + 30);
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600 }];
+        let now = Instant::now();
+        st.music_until = Some(now + std::time::Duration::from_secs(60));
+        assert!(matches!(st.pill(), Pill::Next(..)));
+        st.track = Some(os::media::Track {
+            app: String::new(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: false,
+            position: 0.0,
+            duration: 0.0,
+            at: now,
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        assert_eq!(st.pill(), Pill::Media);
+        st.music_until = Some(now);
+        assert!(matches!(st.pill(), Pill::Next(..)));
+    }
+
     #[test]
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

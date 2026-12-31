@@ -147,6 +147,10 @@ impl App {
                         self.dirty |= topic::MEDIA;
                     }
                 }
+                if matches!(c, media::Cmd::Toggle | media::Cmd::Next | media::Cmd::Prev) {
+                    self.st.music_until = Some(Instant::now() + Duration::from_secs(60));
+                    self.dirty |= topic::PILL;
+                }
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
